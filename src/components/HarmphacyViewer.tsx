@@ -17,16 +17,24 @@ import {
 
 interface HarmphacyViewerProps {
   glbUrl: string;
+  mode?: 'room' | 'character';
+  expectedBytes?: number;
 }
 
 type LightingMode = 'studio' | 'cyber';
 
-export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
+export function HarmphacyViewer({
+  glbUrl,
+  mode = 'room',
+  expectedBytes = 91585272,
+}: HarmphacyViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const fileName = glbUrl.split('/').pop() ?? 'model.glb';
+  const defaultTotalMB = (expectedBytes / (1024 * 1024)).toFixed(1);
 
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [loadedMB, setLoadedMB] = useState<string>('0.0');
-  const [totalMB, setTotalMB] = useState<string>('91.5');
+  const [totalMB, setTotalMB] = useState<string>(defaultTotalMB);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -79,30 +87,39 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
   useEffect(() => {
     const lights = lightsRef.current;
     if (!lights) return;
+    const isChar = mode === 'character';
     if (lightingMode === 'studio') {
-      lights.ambient.intensity = 0.55;
+      lights.ambient.intensity = isChar ? 0.32 : 0.55;
       lights.key.color.set('#ffffff');
-      lights.key.intensity = 2.0;
+      lights.key.intensity = isChar ? 1.35 : 2.0;
       lights.fill.color.set('#bae6fd');
-      lights.fill.intensity = 0.9;
+      lights.fill.intensity = isChar ? 0.65 : 0.9;
       lights.rim.color.set('#c4b5fd');
-      lights.rim.intensity = 0.85;
-      lights.renderer.toneMappingExposure = 1.1;
+      lights.rim.intensity = isChar ? 0.75 : 0.85;
+      lights.renderer.toneMappingExposure = isChar ? 0.92 : 1.1;
     } else {
-      lights.ambient.intensity = 0.35;
+      lights.ambient.intensity = isChar ? 0.25 : 0.35;
       lights.key.color.set('#22d3ee');
-      lights.key.intensity = 2.2;
+      lights.key.intensity = isChar ? 1.55 : 2.2;
       lights.fill.color.set('#7c5cff');
-      lights.fill.intensity = 1.5;
+      lights.fill.intensity = isChar ? 1.1 : 1.5;
       lights.rim.color.set('#e879f9');
-      lights.rim.intensity = 1.25;
-      lights.renderer.toneMappingExposure = 1.22;
+      lights.rim.intensity = isChar ? 1.0 : 1.25;
+      lights.renderer.toneMappingExposure = isChar ? 1.02 : 1.22;
     }
-  }, [lightingMode]);
+  }, [lightingMode, mode]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    setIsLoading(true);
+    setErrorMsg(null);
+    setSceneStats(null);
+    setLoadProgress(0);
+    setLoadedMB('0.0');
+    setTotalMB(defaultTotalMB);
+    setWireframe(false);
 
     let disposed = false;
     let animationFrameId = 0;
@@ -126,7 +143,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = mode === 'character' ? 0.92 : 1.1;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -137,7 +154,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.75;
+    scene.environmentIntensity = mode === 'character' ? 0.45 : 0.75;
 
     const camera = new THREE.PerspectiveCamera(
       45,
@@ -156,15 +173,16 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
     controlsRef.current = controls;
 
     // Lights
-    const ambient = new THREE.AmbientLight('#ffffff', 0.55);
-    const key = new THREE.DirectionalLight('#ffffff', 2.0);
+    const isCharInit = mode === 'character';
+    const ambient = new THREE.AmbientLight('#ffffff', isCharInit ? 0.32 : 0.55);
+    const key = new THREE.DirectionalLight('#ffffff', isCharInit ? 1.35 : 2.0);
     key.position.set(10, 14, 10);
     key.castShadow = true;
 
-    const fill = new THREE.DirectionalLight('#bae6fd', 0.9);
+    const fill = new THREE.DirectionalLight('#bae6fd', isCharInit ? 0.65 : 0.9);
     fill.position.set(-10, 6, 8);
 
-    const rim = new THREE.DirectionalLight('#c4b5fd', 0.85);
+    const rim = new THREE.DirectionalLight('#c4b5fd', isCharInit ? 0.75 : 0.85);
     rim.position.set(0, 8, -12);
 
     scene.add(ambient, key, fill, rim);
@@ -241,33 +259,40 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
         setSceneStats({ meshes: meshCount, triangles: triCount });
 
         const maxDim = Math.max(size.x, size.y, size.z, 1);
-        const camPos = new THREE.Vector3(
-          maxDim * 1.15,
-          maxDim * 0.7,
-          maxDim * 1.25
-        );
+        let camPos: THREE.Vector3;
+        if (mode === 'character') {
+          const fovRad = THREE.MathUtils.degToRad(camera.fov);
+          const fitH = (size.y * 0.5) / Math.tan(fovRad * 0.5);
+          const fitW = (size.x * 0.5) / (Math.tan(fovRad * 0.5) * Math.max(camera.aspect, 0.5));
+          const dist = Math.max(fitH, fitW) * 1.42;
+          camPos = new THREE.Vector3(dist * 0.22, dist * 0.08, dist);
+        } else {
+          camPos = new THREE.Vector3(maxDim * 1.15, maxDim * 0.7, maxDim * 1.25);
+        }
         defaultCamPosRef.current.copy(camPos);
 
-        if (hasInteriorProp) {
-          const propCenter = new THREE.Vector3();
-          const propSize = new THREE.Vector3();
-          propBox.getCenter(propCenter);
-          propBox.getSize(propSize);
-          interiorTargetRef.current.copy(propCenter);
-          interiorCamPosRef.current.set(
-            propCenter.x + Math.max(size.x * 0.16, propSize.x * 0.38),
-            propCenter.y + Math.max(size.y * 0.12, 0.4),
-            propCenter.z + Math.max(size.z * 0.18, propSize.z * 0.42)
-          );
-        } else {
-          interiorTargetRef.current.set(0, -size.y * 0.08, 0);
-          interiorCamPosRef.current.set(size.x * 0.18, size.y * 0.08, size.z * 0.22);
-        }
+        if (mode === 'room') {
+          if (hasInteriorProp) {
+            const propCenter = new THREE.Vector3();
+            const propSize = new THREE.Vector3();
+            propBox.getCenter(propCenter);
+            propBox.getSize(propSize);
+            interiorTargetRef.current.copy(propCenter);
+            interiorCamPosRef.current.set(
+              propCenter.x + Math.max(size.x * 0.16, propSize.x * 0.38),
+              propCenter.y + Math.max(size.y * 0.12, 0.4),
+              propCenter.z + Math.max(size.z * 0.18, propSize.z * 0.42)
+            );
+          } else {
+            interiorTargetRef.current.set(0, -size.y * 0.08, 0);
+            interiorCamPosRef.current.set(size.x * 0.18, size.y * 0.08, size.z * 0.22);
+          }
 
-        // Soft interior fill light for indoor room inspection
-        const interiorLight = new THREE.PointLight('#f8fafc', 1.8, maxDim * 2.5, 1.2);
-        interiorLight.position.set(0, size.y * 0.22, 0);
-        scene.add(interiorLight);
+          // Soft interior fill light for indoor room inspection
+          const interiorLight = new THREE.PointLight('#f8fafc', 1.8, maxDim * 2.5, 1.2);
+          interiorLight.position.set(0, size.y * 0.22, 0);
+          scene.add(interiorLight);
+        }
 
         camera.near = Math.max(0.01, maxDim * 0.002);
         camera.far = Math.max(1500, maxDim * 35);
@@ -275,7 +300,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
         camera.updateProjectionMatrix();
 
         controls.target.set(0, 0, 0);
-        controls.minDistance = maxDim * 0.03;
+        controls.minDistance = maxDim * (mode === 'character' ? 0.12 : 0.03);
         controls.maxDistance = maxDim * 6;
         controls.update();
 
@@ -309,10 +334,9 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
           setLoadProgress(pct);
           setTotalMB((progress.total / (1024 * 1024)).toFixed(1));
         } else {
-          // Fallback estimate against known ~87.3 MiB file size
           const approxPct = Math.min(
             98,
-            Math.round((progress.loaded / 91585272) * 100)
+            Math.round((progress.loaded / expectedBytes) * 100)
           );
           setLoadProgress(approxPct);
         }
@@ -320,7 +344,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
       () => {
         if (disposed) return;
         setErrorMsg(
-          'harmphacy.glb dosyası yüklenirken bir hata oluştu. Dosya yolunu kontrol edin.'
+          `${fileName} dosyası yüklenirken bir hata oluştu. Dosya yolunu kontrol edin.`
         );
         setIsLoading(false);
       }
@@ -373,7 +397,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
       modelRootRef.current = null;
       lightsRef.current = null;
     };
-  }, [glbUrl]);
+  }, [glbUrl, mode, expectedBytes, defaultTotalMB, fileName]);
 
   const handleResetCamera = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -460,15 +484,17 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
               <span>{lightingMode === 'studio' ? 'Stüdyo' : 'Atmosfer'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleInteriorCamera}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-[#141820] hover:text-[#22d3ee]"
-              title="Sahne İçine Odaklan"
-            >
-              <Eye className="h-3.5 w-3.5 text-[#22d3ee]" />
-              <span>İç Mekan</span>
-            </button>
+            {mode === 'room' && (
+              <button
+                type="button"
+                onClick={handleInteriorCamera}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-[#141820] hover:text-[#22d3ee]"
+                title="Sahne İçine Odaklan"
+              >
+                <Eye className="h-3.5 w-3.5 text-[#22d3ee]" />
+                <span>İç Mekan</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -490,7 +516,7 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
             <Box className="h-6 w-6 animate-pulse text-[#22d3ee]" />
           </div>
           <p className="font-display text-base font-semibold text-white">
-            3D Sahne Yükleniyor (harmphacy.glb)
+            {mode === 'character' ? '3D Karakter Yükleniyor' : '3D Sahne Yükleniyor'} ({fileName})
           </p>
           <p className="font-mono-tech mt-1 text-xs text-slate-400">
             {loadedMB} MB / {totalMB} MB • %{loadProgress}
@@ -502,7 +528,9 @@ export function HarmphacyViewer({ glbUrl }: HarmphacyViewerProps) {
             />
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            93 mesh ve 44 yüksek çözünürlüklü PBR doku hazırlanıyor...
+            {mode === 'character'
+              ? 'Mesh geometrisi ve PBR materyaller hazırlanıyor...'
+              : 'Sahne meshleri ve yüksek çözünürlüklü PBR dokular hazırlanıyor...'}
           </p>
         </div>
       )}

@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Layers,
   Box,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { PortfolioProject } from '../types/portfolio';
 import { ProjectArtwork } from './ProjectArtwork';
@@ -31,12 +32,14 @@ export function ProjectModal({
 }: ProjectModalProps) {
   const [activeGalleryIdx, setActiveGalleryIdx] = useState(0);
   const [zoomed, setZoomed] = useState(false);
+  const [stageView, setStageView] = useState<'3d' | 'image'>('3d');
 
-  // Reset gallery tab & zoom when switching project
+  // Reset gallery tab, stage view & zoom when switching project
   useEffect(() => {
     setActiveGalleryIdx(0);
     setZoomed(false);
-  }, [project?.id]);
+    setStageView(project?.glbUrl ? '3d' : 'image');
+  }, [project?.id, project?.glbUrl]);
 
   // Lock body scroll & bind keyboard navigation
   useEffect(() => {
@@ -128,7 +131,36 @@ export function ProjectModal({
         <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
           {/* Left Visual / Interactive 3D Stage */}
           <div className="border-b border-[#242c3c] bg-[#0b0d10] p-4 sm:p-6 lg:col-span-8 lg:border-b-0 lg:border-r">
-            {project.glbUrl ? (
+            {project.glbUrl && activeImage && (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStageView('3d')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                    stageView === '3d'
+                      ? 'border-[#22d3ee]/60 bg-[#22d3ee]/15 text-[#22d3ee]'
+                      : 'border-[#242c3c] bg-[#141820] text-slate-300 hover:border-slate-500 hover:text-white'
+                  }`}
+                >
+                  <Box className="h-3.5 w-3.5" />
+                  <span>3D İnteraktif Model</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStageView('image')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                    stageView === 'image'
+                      ? 'border-[#7c5cff]/60 bg-[#7c5cff]/15 text-[#c4b5fd]'
+                      : 'border-[#242c3c] bg-[#141820] text-slate-300 hover:border-slate-500 hover:text-white'
+                  }`}
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>2D Viewport Render</span>
+                </button>
+              </div>
+            )}
+
+            {project.glbUrl && stageView === '3d' ? (
               <Suspense
                 fallback={
                   <div className="flex h-[380px] w-full flex-col items-center justify-center rounded-xl border border-[#242c3c] bg-[#0c0f15] sm:h-[480px]">
@@ -139,7 +171,11 @@ export function ProjectModal({
                   </div>
                 }
               >
-                <HarmphacyViewer glbUrl={project.glbUrl} />
+                <HarmphacyViewer
+                  glbUrl={project.glbUrl}
+                  mode={project.glbMode ?? 'room'}
+                  expectedBytes={project.glbSizeBytes}
+                />
               </Suspense>
             ) : activeImage ? (
               <div className="flex flex-col gap-3">

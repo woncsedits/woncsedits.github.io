@@ -36,6 +36,10 @@ export interface PortfolioProject {
   gallery?: ProjectGalleryItem[];
   /** Path to .glb asset for interactive Three.js viewer inside modal */
   glbUrl?: string;
+  /** Viewer camera/lighting mode for 3D GLB assets */
+  glbMode?: 'room' | 'character';
+  /** Approximate byte size for loading bar fallback */
+  glbSizeBytes?: number;
   /** Stylized visual card variant when using placeholder or pre-preview cover */
   placeholderVariant?: PlaceholderVariant;
   /** Optional 26-day production timeline for short film WIP */
